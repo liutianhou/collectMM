@@ -1,0 +1,6 @@
+{
+  "name": "疯狂收杂物",
+  "description": "治愈系三消货柜收纳小游戏，流畅触屏拖拽与拟真解压收纳音效",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
