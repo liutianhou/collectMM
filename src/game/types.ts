@@ -59,7 +59,7 @@ export interface StorageBoxState {
   target: number;
 }
 
-export type RoomTheme = 'living_room' | 'bedroom' | 'study';
+export type RoomTheme = 'living_room' | 'bedroom' | 'study' | 'atelier' | 'loft';
 
 export interface StageCategorySpec {
   categoryId: CategoryId;
@@ -68,6 +68,8 @@ export interface StageCategorySpec {
 
 export interface RoomStageConfig {
   id: number;
+  chapter: number;
+  chapterTitle: string;
   title: string;
   subtitle: string;
   theme: RoomTheme;
@@ -138,7 +140,45 @@ export interface ToolCharges {
   hint: number;
 }
 
-export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
+export interface BonusToolInventory {
+  autoFill: number;
+  undo: number;
+  hint: number;
+}
+
+export interface RewardPayload {
+  coins: number;
+  autoFill?: number;
+  undo?: number;
+  hint?: number;
+}
+
+export interface LifetimeStats {
+  totalItemsCollected: number;
+  totalBoxesCompleted: number;
+  totalStagesCleared: number;
+  totalThreeStars: number;
+  highestCombo: number;
+  totalAutoSweeps: number;
+  totalToolsUsed: number;
+  totalLoginDays: number;
+  maxStageCleared: number;
+}
+
+export interface DailyLoginState {
+  /** Number of days claimed in current 7-day cycle (0..7) */
+  cycleCount: number;
+  /** YYYY-MM-DD of the most recent claim, or null */
+  lastClaimDate: string | null;
+}
+
+export interface DailyTaskProgress {
+  dateKey: string;
+  progress: Record<string, number>;
+  claimedIds: string[];
+}
+
+export type GamePhase = 'title' | 'loading' | 'playing' | 'paused' | 'gameover';
 export type GameOutcome = 'victory' | 'defeat' | null;
 
 export interface RunSummary {
@@ -150,6 +190,7 @@ export interface RunSummary {
   bestScore: number;
   isNewBest: boolean;
   stars: number;
+  coinsEarned: number;
   completedBoxes: number;
   totalCategories: number;
   collectedItems: number;
@@ -163,4 +204,11 @@ export interface ProgressSave {
   bestScores: Record<number, number>;
   bestStars: Record<number, number>;
   muted: boolean;
+  tutorialCompleted: boolean;
+  coins: number;
+  bonusTools: BonusToolInventory;
+  lifetimeStats: LifetimeStats;
+  dailyLogin: DailyLoginState;
+  dailyTasks: DailyTaskProgress;
+  claimedAchievementIds: string[];
 }

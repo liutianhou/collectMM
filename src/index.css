@@ -338,6 +338,59 @@
   animation: sparkleBurst 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes loadingBoxBob {
+  0%, 100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  45% {
+    transform: translateY(-9px) scale(0.96, 1.05);
+  }
+  75% {
+    transform: translateY(2px) scale(1.05, 0.94);
+  }
+}
+
+@keyframes loadingBarFill {
+  0% {
+    transform: scaleX(0.08);
+  }
+  65% {
+    transform: scaleX(0.84);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes guideHandBob {
+  0%, 100% {
+    transform: translateY(5px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.anim-loading-box {
+  animation: loadingBoxBob 720ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.anim-loading-bar {
+  animation: loadingBarFill 840ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-loading-float-1 {
+  animation: hintHaloPulse 900ms ease-in-out infinite;
+}
+
+.anim-loading-float-2 {
+  animation: hintHaloPulse 900ms ease-in-out 300ms infinite;
+}
+
+.anim-guide-hand {
+  animation: guideHandBob 820ms ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-box-pop,
   .anim-box-seal-pop,
@@ -351,7 +404,12 @@
   .anim-tray-land,
   .anim-hint-pulse,
   .anim-float-score,
-  .anim-sparkle {
+  .anim-sparkle,
+  .anim-loading-box,
+  .anim-loading-bar,
+  .anim-loading-float-1,
+  .anim-loading-float-2,
+  .anim-guide-hand {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;

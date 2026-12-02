@@ -13,6 +13,15 @@ import {
   moveRoomItemToTray,
   smartTapItem,
 } from './game/engine';
+import {
+  claimAchievement,
+  claimDailyLogin,
+  claimDailyTask,
+  countClaimableRewards,
+  getTodayDateKey,
+  recordGameplayProgress,
+  type GameplayProgressDelta,
+} from './game/progression';
 import { soundEngine } from './game/audio';
 import { loadProgress, saveProgress } from './game/storage';
 import type {
@@ -35,8 +44,13 @@ import {
   type RectSnapshot,
 } from './components/CollectionStage';
 import { StatusModal } from './components/StatusModal';
+import { LoadingOverlay } from './components/LoadingOverlay';
+import { OnboardingGuide, type TutorialStep } from './components/OnboardingGuide';
+import { StageMapModal } from './components/StageMapModal';
+import { RewardsHubModal, type RewardsTab } from './components/RewardsHubModal';
 
 const COMBO_WINDOW_SEC = 4.8;
+const LOADING_TRANSITION_MS = 900;
 
 const DEFAULT_TOOLS: ToolCharges = {
   autoFill: 2,
@@ -58,12 +72,20 @@ export default function App() {
     return loaded;
   });
 
-  const [selectedStageId, setSelectedStageId] = useState<number>(1);
+  const [selectedStageId, setSelectedStageId] = useState<number>(() =>
+    Math.min(STAGES.length, Math.max(1, loadProgress().highestUnlockedStage)),
+  );
   const [phase, setPhase] = useState<GamePhase>(() => (hasAutostartParam() ? 'playing' : 'title'));
+  const [loadingStageId, setLoadingStageId] = useState<number>(1);
   const [board, setBoard] = useState<CollectionBoardState>(() => createRoomState(getStageById(1)));
   const [tools, setTools] = useState<ToolCharges>({ ...DEFAULT_TOOLS });
   const [timeLeftSec, setTimeLeftSec] = useState<number>(() => getStageById(1).timeLimitSec);
   const [summary, setSummary] = useState<RunSummary | null>(null);
+
+  const [tutorialStep, setTutorialStep] = useState<TutorialStep | null>(null);
+  const [stageMapOpen, setStageMapOpen] = useState<boolean>(false);
+  const [rewardsOpen, setRewardsOpen] = useState<boolean>(false);
+  const [rewardsTab, setRewardsTab] = useState<RewardsTab>('login');
 
   const [hintItemUid, setHintItemUid] = useState<string | null>(null);
   const [boxBursts, setBoxBursts] = useState<BoxBurstEffect[]>([]);
@@ -83,24 +105,29 @@ export default function App() {
   const boardRef = useRef<CollectionBoardState>(board);
   const progressRef = useRef<ProgressSave>(progress);
   const boxVisualsRef = useRef<Record<number, BoxVisualOverride | undefined>>(boxVisuals);
+  const tutorialStepRef = useRef<TutorialStep | null>(tutorialStep);
   const burstIdRef = useRef<number>(1);
   const visualIdRef = useRef<number>(1);
   const toastTimerRef = useRef<number | null>(null);
   const hintTimerRef = useRef<number | null>(null);
+  const loadingTimerRef = useRef<number | null>(null);
   const animTimersRef = useRef<Set<number>>(new Set());
 
   phaseRef.current = phase;
   boardRef.current = board;
   progressRef.current = progress;
   boxVisualsRef.current = boxVisuals;
+  tutorialStepRef.current = tutorialStep;
 
   const currentStage = getStageById(board.stageId);
+  const claimCounts = countClaimableRewards(progress, getTodayDateKey());
 
   useEffect(() => {
     document.body.dataset.state = phase;
     document.body.dataset.outcome = summary?.outcome ?? '';
     document.body.dataset.stage = String(board.stageId);
-  }, [phase, summary, board.stageId]);
+    document.body.dataset.tutorial = tutorialStep ? String(tutorialStep) : '';
+  }, [phase, summary, board.stageId, tutorialStep]);
 
   const scheduleAnimTimer = useCallback((fn: () => void, ms: number): number => {
     const tid = window.setTimeout(() => {
@@ -116,6 +143,10 @@ export default function App() {
       window.clearTimeout(tid);
     }
     animTimersRef.current.clear();
+    if (loadingTimerRef.current) {
+      window.clearTimeout(loadingTimerRef.current);
+      loadingTimerRef.current = null;
+    }
     stageRef.current?.clearFlights();
     setBoxBursts([]);
     setBoxVisuals({});
@@ -131,13 +162,62 @@ export default function App() {
         window.clearTimeout(tid);
       }
       animTimersRef.current.clear();
+      if (loadingTimerRef.current) {
+        window.clearTimeout(loadingTimerRef.current);
+      }
     };
   }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 1700);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2000);
+  }, []);
+
+  const applyMetaProgress = useCallback(
+    (delta: GameplayProgressDelta) => {
+      const { progress: next, newlyUnlockedAchievements } = recordGameplayProgress(
+        progressRef.current,
+        delta,
+        getTodayDateKey(),
+      );
+      progressRef.current = next;
+      setProgress(next);
+      saveProgress(next);
+
+      if (newlyUnlockedAchievements.length > 0) {
+        const first = newlyUnlockedAchievements[0];
+        showToast(`成就达成「${first.title}」，回福利中心领奖！`);
+      }
+    },
+    [showToast],
+  );
+
+  const consumeBonusToolIfPresent = useCallback((toolKey: 'autoFill' | 'undo' | 'hint') => {
+    const cur = progressRef.current;
+    if (cur.bonusTools[toolKey] > 0) {
+      const next: ProgressSave = {
+        ...cur,
+        bonusTools: {
+          ...cur.bonusTools,
+          [toolKey]: Math.max(0, cur.bonusTools[toolKey] - 1),
+        },
+      };
+      progressRef.current = next;
+      setProgress(next);
+      saveProgress(next);
+    }
+  }, []);
+
+  const completeTutorial = useCallback(() => {
+    setTutorialStep(null);
+    if (!progressRef.current.tutorialCompleted) {
+      const updated: ProgressSave = { ...progressRef.current, tutorialCompleted: true };
+      progressRef.current = updated;
+      setProgress(updated);
+      saveProgress(updated);
+    }
+    soundEngine.playButtonClick();
   }, []);
 
   const triggerBoxBurst = useCallback(
@@ -172,29 +252,39 @@ export default function App() {
       defeatReason?: 'time' | 'tray_full',
     ) => {
       const stage = getStageById(finalBoard.stageId);
-      const prevBest = progressRef.current.bestScores[stage.id] ?? 0;
+      const curProg = progressRef.current;
+      const prevBest = curProg.bestScores[stage.id] ?? 0;
       const bonusTimeScore = outcome === 'victory' ? Math.round(remainingSec * 4) : 0;
       const totalScore = finalBoard.score + bonusTimeScore;
       const isNewBest = totalScore > prevBest;
       const stars = outcome === 'victory' ? calculateStars(remainingSec, stage) : 0;
+      const coinsEarned = outcome === 'victory' ? 40 + stars * 20 : 0;
 
       if (outcome === 'victory') {
         soundEngine.playVictory();
-        const nextHighest = Math.min(STAGES.length, Math.max(progressRef.current.highestUnlockedStage, stage.id + 1));
-        const updated: ProgressSave = {
-          ...progressRef.current,
+        const nextHighest = Math.min(STAGES.length, Math.max(curProg.highestUnlockedStage, stage.id + 1));
+        const baseUpdated: ProgressSave = {
+          ...curProg,
           highestUnlockedStage: nextHighest,
+          coins: curProg.coins + coinsEarned,
           bestScores: {
-            ...progressRef.current.bestScores,
+            ...curProg.bestScores,
             [stage.id]: Math.max(prevBest, totalScore),
           },
           bestStars: {
-            ...progressRef.current.bestStars,
-            [stage.id]: Math.max(progressRef.current.bestStars[stage.id] ?? 0, stars),
+            ...curProg.bestStars,
+            [stage.id]: Math.max(curProg.bestStars[stage.id] ?? 0, stars),
           },
         };
-        setProgress(updated);
-        saveProgress(updated);
+        const { progress: withAch } = recordGameplayProgress(
+          baseUpdated,
+          { stageClearedId: stage.id, starsEarned: stars, combo: finalBoard.maxCombo },
+          getTodayDateKey(),
+        );
+        progressRef.current = withAch;
+        setProgress(withAch);
+        saveProgress(withAch);
+        setSelectedStageId(nextHighest);
       } else {
         soundEngine.playDefeat();
       }
@@ -208,6 +298,7 @@ export default function App() {
         bestScore: Math.max(prevBest, totalScore),
         isNewBest,
         stars,
+        coinsEarned,
         completedBoxes: finalBoard.completedBoxes,
         totalCategories: finalBoard.totalCategories,
         collectedItems: finalBoard.collectedItems,
@@ -220,9 +311,6 @@ export default function App() {
     [],
   );
 
-  /**
-   * Launches staggered parabolic arcs for Holding Tray items that were auto-swept into a newly arrived/unlocked box.
-   */
   const launchAutoSweepFlights = useCallback(
     (
       sweptItems: AutoSweptItemEvent[],
@@ -279,13 +367,6 @@ export default function App() {
     [adjustPendingBox, scheduleAnimTimer, showToast, triggerBoxBurst],
   );
 
-  /**
-   * Runs the full multi-stage Box Completion transition:
-   * 1. Lid slams shut + packing tape zips + golden glow & confetti ("sealing", 460ms)
-   * 2. Sealed box launches up and away ("exiting", 310ms)
-   * 3. New category box drops in with elastic spring bounce ("entering", 360ms)
-   * 4. Any matching items waiting in the Holding Tray visibly leap up into the new box!
-   */
   const triggerBoxSealAndReplace = useCallback(
     (params: {
       boxIndex: number;
@@ -312,7 +393,6 @@ export default function App() {
         finalState,
       } = params;
 
-      // Stage 1: SEALING (lid slams shut, kraft tape zips, checkmark stamp & 10-particle confetti burst)
       setBoxVisuals((prev) => ({
         ...prev,
         [boxIndex]: {
@@ -327,7 +407,6 @@ export default function App() {
       soundEngine.playBoxComplete();
       triggerBoxBurst(boxIndex, pointsEarned, combo, true);
 
-      // Stage 2: EXITING (sealed taped box smoothly flies upward and away)
       scheduleAnimTimer(() => {
         setBoxVisuals((prev) => {
           if (prev[boxIndex]?.id !== visualSeqId) return prev;
@@ -346,7 +425,6 @@ export default function App() {
         soundEngine.playBoxSlideOut();
       }, 460);
 
-      // Stage 3: ENTERING (fresh replacement category box drops & bounces into slot)
       scheduleAnimTimer(() => {
         setBoxVisuals((prev) => {
           if (prev[boxIndex]?.id !== visualSeqId) return prev;
@@ -365,12 +443,10 @@ export default function App() {
         soundEngine.playBoxDropIn();
       }, 770);
 
-      // Stage 4: AUTO-SWEEP from Holding Tray once the new box lands!
       if (autoSweptItems.length > 0) {
         launchAutoSweepFlights(autoSweptItems, trayRectMap, combo, 960);
       }
 
-      // Stage 5: Clear visual override after drop-in bounce settles
       scheduleAnimTimer(() => {
         setBoxVisuals((prev) => {
           if (prev[boxIndex]?.id !== visualSeqId) return prev;
@@ -380,7 +456,6 @@ export default function App() {
         });
       }, 1150);
 
-      // If this completed the entire room, let the player enjoy the box fly-out + clean room sparkle before Victory modal!
       if (isVictory) {
         scheduleAnimTimer(() => {
           if (phaseRef.current === 'playing') {
@@ -400,10 +475,16 @@ export default function App() {
     return map;
   }, []);
 
+  /**
+   * Transitions smoothly through the cozy LoadingOverlay scene into the selected stage,
+   * injecting any bonus tools earned from Daily Login / Tasks / Achievements and
+   * starting the interactive 3-step onboarding guide on first visit to Stage 1.
+   */
   const startStage = useCallback(
-    (stageId: number) => {
+    (stageId: number, options?: { skipLoading?: boolean; forceTutorial?: boolean }) => {
       const stage = getStageById(stageId);
       const freshBoard = createRoomState(stage);
+      const bonus = progressRef.current.bonusTools;
 
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
@@ -411,9 +492,18 @@ export default function App() {
 
       resetAllAnimations();
       soundEngine.playButtonClick();
+      setStageMapOpen(false);
+      setRewardsOpen(false);
       setSelectedStageId(stage.id);
+      setLoadingStageId(stage.id);
       setBoard(freshBoard);
-      setTools({ ...DEFAULT_TOOLS });
+      setTools({
+        autoFill: DEFAULT_TOOLS.autoFill + Math.min(3, bonus.autoFill),
+        unlockBox: DEFAULT_TOOLS.unlockBox,
+        unlockTray: DEFAULT_TOOLS.unlockTray,
+        undo: DEFAULT_TOOLS.undo + Math.min(3, bonus.undo),
+        hint: DEFAULT_TOOLS.hint + Math.min(3, bonus.hint),
+      });
       timeLeftRef.current = stage.timeLimitSec;
       elapsedRef.current = 0;
       comboTimerRef.current = 0;
@@ -421,7 +511,27 @@ export default function App() {
       setSummary(null);
       setHintItemUid(null);
       setToastMessage(null);
-      setPhase('playing');
+
+      const shouldShowGuide =
+        Boolean(options?.forceTutorial) ||
+        (stage.id === 1 && !progressRef.current.tutorialCompleted && !hasAutostartParam());
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      if (options?.skipLoading || prefersReducedMotion) {
+        setTutorialStep(shouldShowGuide ? 1 : null);
+        setPhase('playing');
+        return;
+      }
+
+      setTutorialStep(null);
+      setPhase('loading');
+      loadingTimerRef.current = window.setTimeout(() => {
+        loadingTimerRef.current = null;
+        setTutorialStep(shouldShowGuide ? 1 : null);
+        setPhase('playing');
+      }, LOADING_TRANSITION_MS);
     },
     [resetAllAnimations],
   );
@@ -432,6 +542,7 @@ export default function App() {
       soundEngine.setMuted(nextMuted);
       if (!nextMuted) soundEngine.playButtonClick();
       const updated = { ...prev, muted: nextMuted };
+      progressRef.current = updated;
       saveProgress(updated);
       return updated;
     });
@@ -452,9 +563,61 @@ export default function App() {
   const handleReturnTitle = useCallback(() => {
     resetAllAnimations();
     soundEngine.playButtonClick();
+    setTutorialStep(null);
     setSummary(null);
     setPhase('title');
   }, [resetAllAnimations]);
+
+  const handleReplayTutorial = useCallback(() => {
+    soundEngine.playButtonClick();
+    setPhase('playing');
+    setTutorialStep(1);
+  }, []);
+
+  const handleClaimDailyLogin = useCallback(() => {
+    const res = claimDailyLogin(progressRef.current, getTodayDateKey());
+    if (!res.claimed || !res.reward) {
+      soundEngine.playInvalid();
+      return;
+    }
+    soundEngine.playBoxComplete();
+    progressRef.current = res.progress;
+    setProgress(res.progress);
+    saveProgress(res.progress);
+    showToast(`签到成功！获得 ${res.reward.coins} 金币与道具奖励`);
+  }, [showToast]);
+
+  const handleClaimDailyTask = useCallback(
+    (taskId: string) => {
+      const res = claimDailyTask(progressRef.current, taskId, getTodayDateKey());
+      if (!res.claimed || !res.reward) {
+        soundEngine.playInvalid();
+        return;
+      }
+      soundEngine.playUnlock();
+      progressRef.current = res.progress;
+      setProgress(res.progress);
+      saveProgress(res.progress);
+      showToast(`任务领奖成功！+${res.reward.coins} 金币`);
+    },
+    [showToast],
+  );
+
+  const handleClaimAchievement = useCallback(
+    (achievementId: string) => {
+      const res = claimAchievement(progressRef.current, achievementId);
+      if (!res.claimed || !res.reward) {
+        soundEngine.playInvalid();
+        return;
+      }
+      soundEngine.playBoxComplete();
+      progressRef.current = res.progress;
+      setProgress(res.progress);
+      saveProgress(res.progress);
+      showToast(`成就领奖成功！+${res.reward.coins} 金币`);
+    },
+    [showToast],
+  );
 
   const applyActionOutcome = useCallback(
     (
@@ -480,17 +643,32 @@ export default function App() {
 
       setHintItemUid(null);
 
+      // Advance interactive onboarding steps naturally upon player's real actions!
+      if (tutorialStepRef.current === 1 && result.action === 'box') {
+        setTutorialStep(2);
+      } else if (tutorialStepRef.current === 2 && (result.action === 'tray' || result.action === 'box')) {
+        setTutorialStep(3);
+      }
+
       // ========== CASE 1: COLLECT INTO STORAGE BOX ==========
       if (result.action === 'box' && result.targetBoxIndex !== null) {
         const boxIndex = result.targetBoxIndex;
         const completing = result.completedBoxIndex === boxIndex && result.completedCategoryId !== null;
         comboTimerRef.current = COMBO_WINDOW_SEC;
 
+        // Track daily task & lifetime achievement progress
+        const boxesDoneDelta = Math.max(0, result.state.completedBoxes - prevBoard.completedBoxes);
+        applyMetaProgress({
+          itemsCollected: 1 + result.autoSweptCount,
+          boxesCompleted: boxesDoneDelta,
+          combo: result.state.combo,
+          autoSweeps: result.autoSweptCount,
+        });
+
         if (!fromDrag) {
           soundEngine.playLaunchWhoosh(mat);
         }
 
-        // Check if this box is currently finishing an earlier box's seal/exit transition
         const activeVisual = boxVisualsRef.current[boxIndex];
         const waitForOldBoxDelay =
           !completing &&
@@ -499,12 +677,11 @@ export default function App() {
             ? 320
             : 0;
 
-        // If completing this box, freeze visual on the completed box while the final item flies in!
         let visualSeqId = 0;
         if (completing && result.completedCategoryId) {
           visualSeqId = visualIdRef.current++;
           const prevBox = prevBoard.boxes[boxIndex];
-          const preCount = Math.max(0, (prevBox?.collected ?? result.completedTarget - 1));
+          const preCount = Math.max(0, prevBox?.collected ?? result.completedTarget - 1);
           setBoxVisuals((prev) => ({
             ...prev,
             [boxIndex]: {
@@ -517,7 +694,6 @@ export default function App() {
             },
           }));
 
-          // Hold any auto-swept tray items visibly in their tray slots until the new box arrives!
           if (result.autoSweptItems.length > 0) {
             setGhostTrayItems((prev) => {
               const next = { ...prev };
@@ -531,7 +707,6 @@ export default function App() {
             }
           }
         } else {
-          // Non-completing collect: hold the counter visually until the flying item lands
           adjustPendingBox(boxIndex, 1);
         }
 
@@ -581,7 +756,6 @@ export default function App() {
         }
 
         if (fromRect && stageRef.current) {
-          // Hide static slot icon until parabolic flight lands
           setHiddenTrayUids((prev) => ({ ...prev, [item.uid]: true }));
           setBoard(result.state);
 
@@ -620,7 +794,14 @@ export default function App() {
         showToast('暂存格已满，请点击「+」扩格、使用「装满」或「撤回」');
       }
     },
-    [adjustPendingBox, scheduleAnimTimer, showToast, triggerBoxBurst, triggerBoxSealAndReplace],
+    [
+      adjustPendingBox,
+      applyMetaProgress,
+      scheduleAnimTimer,
+      showToast,
+      triggerBoxBurst,
+      triggerBoxSealAndReplace,
+    ],
   );
 
   const handleCollectToBox = useCallback(
@@ -675,7 +856,6 @@ export default function App() {
       const prevBox = cur.boxes[boxIndex];
       if (!prevBox || prevBox.locked || !prevBox.categoryId) return;
 
-      // Capture rects of all candidate items + tray slots BEFORE mutating board!
       const trayRectMap = captureTrayRectMap();
       const preRects = new Map<string, RectSnapshot>();
       for (const it of cur.roomItems) {
@@ -700,6 +880,15 @@ export default function App() {
       soundEngine.playTool('autoFill');
       comboTimerRef.current = COMBO_WINDOW_SEC;
       setTools((prev) => ({ ...prev, autoFill: prev.autoFill - 1 }));
+      consumeBonusToolIfPresent('autoFill');
+      applyMetaProgress({
+        itemsCollected: res.pulledItems.length + res.autoSweptCount,
+        boxesCompleted: Math.max(1, res.state.completedBoxes - cur.completedBoxes),
+        combo: res.state.combo,
+        autoSweeps: res.autoSweptCount,
+        toolsUsed: 1,
+      });
+
       setHintItemUid(null);
 
       const visualSeqId = visualIdRef.current++;
@@ -707,7 +896,6 @@ export default function App() {
       const completedCategoryId = res.completedCategoryId;
       const completedTarget = res.completedTarget;
 
-      // Freeze box visual at its current pre-fill progress while pulled items fly in!
       setBoxVisuals((prev) => ({
         ...prev,
         [boxIndex]: {
@@ -720,7 +908,6 @@ export default function App() {
         },
       }));
 
-      // Hold any subsequent auto-swept tray items until the replacement box arrives
       if (res.autoSweptItems.length > 0) {
         setGhostTrayItems((prev) => {
           const next = { ...prev };
@@ -753,7 +940,6 @@ export default function App() {
         return;
       }
 
-      // Launch staggered vacuum stream of parabolic flights from every pulled item into the box!
       let landedCount = 0;
       const mat = CATEGORIES[completedCategoryId]?.material ?? 'plastic';
 
@@ -782,7 +968,6 @@ export default function App() {
             soundEngine.playCollectIntoBox(currentCount, res.state.combo, mat);
 
             if (landedCount < pulled.length) {
-              // Increment visible box counter as each vacuumed item drops in!
               setBoxVisuals((prev) => {
                 if (prev[boxIndex]?.id !== visualSeqId) return prev;
                 return {
@@ -799,7 +984,6 @@ export default function App() {
               });
               triggerBoxBurst(boxIndex, 25, res.state.combo, false);
             } else {
-              // Last vacuumed item landed -> slam lid, zip tape, fly out, drop in new box!
               triggerBoxSealAndReplace({
                 boxIndex,
                 visualSeqId,
@@ -817,7 +1001,15 @@ export default function App() {
         });
       });
     },
-    [adjustPendingBox, captureTrayRectMap, tools.autoFill, triggerBoxBurst, triggerBoxSealAndReplace],
+    [
+      adjustPendingBox,
+      applyMetaProgress,
+      captureTrayRectMap,
+      consumeBonusToolIfPresent,
+      tools.autoFill,
+      triggerBoxBurst,
+      triggerBoxSealAndReplace,
+    ],
   );
 
   const handleUnlockBox = useCallback(() => {
@@ -828,6 +1020,14 @@ export default function App() {
 
     soundEngine.playUnlock();
     setTools((prev) => ({ ...prev, unlockBox: prev.unlockBox - 1 }));
+    if (tutorialStepRef.current === 3) {
+      completeTutorial();
+    }
+    applyMetaProgress({
+      itemsCollected: res.autoSweptCount,
+      autoSweeps: res.autoSweptCount,
+      toolsUsed: 1,
+    });
 
     const visualSeqId = visualIdRef.current++;
     setBoxVisuals((prev) => ({
@@ -877,7 +1077,9 @@ export default function App() {
     }
   }, [
     adjustPendingBox,
+    applyMetaProgress,
     captureTrayRectMap,
+    completeTutorial,
     finalizeRun,
     launchAutoSweepFlights,
     scheduleAnimTimer,
@@ -906,8 +1108,10 @@ export default function App() {
     resetAllAnimations();
     soundEngine.playTool('undo');
     setTools((prev) => ({ ...prev, undo: prev.undo - 1 }));
+    consumeBonusToolIfPresent('undo');
+    applyMetaProgress({ toolsUsed: 1 });
     setBoard(res.state);
-  }, [resetAllAnimations, tools.undo]);
+  }, [applyMetaProgress, consumeBonusToolIfPresent, resetAllAnimations, tools.undo]);
 
   const handleHint = useCallback(() => {
     if (phaseRef.current !== 'playing' || tools.hint <= 0) return;
@@ -918,12 +1122,14 @@ export default function App() {
     }
     soundEngine.playTool('hint');
     setTools((prev) => ({ ...prev, hint: prev.hint - 1 }));
+    consumeBonusToolIfPresent('hint');
+    applyMetaProgress({ toolsUsed: 1 });
     setHintItemUid(uid);
     if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
     hintTimerRef.current = window.setTimeout(() => setHintItemUid(null), 3200);
-  }, [tools.hint]);
+  }, [applyMetaProgress, consumeBonusToolIfPresent, tools.hint]);
 
-  // 60fps Clamped Timer & Combo Fever Loop
+  // 60fps Clamped Timer & Combo Fever Loop (gently paused while onboarding guide is active)
   useEffect(() => {
     if (phase !== 'playing') return;
 
@@ -936,28 +1142,30 @@ export default function App() {
       const dt = Math.min(Math.max(rawDt, 0), 0.05);
       lastTime = now;
 
-      elapsedRef.current += dt;
-      timeLeftRef.current = Math.max(0, timeLeftRef.current - dt);
+      if (tutorialStepRef.current === null) {
+        elapsedRef.current += dt;
+        timeLeftRef.current = Math.max(0, timeLeftRef.current - dt);
 
-      const nextSec = Math.ceil(timeLeftRef.current);
-      if (nextSec !== lastSec) {
-        lastSec = nextSec;
-        setTimeLeftSec(nextSec);
-      }
-
-      if (comboTimerRef.current > 0) {
-        comboTimerRef.current = Math.max(0, comboTimerRef.current - dt);
-        if (comboProgressRef.current) {
-          comboProgressRef.current.style.transform = `scaleX(${(comboTimerRef.current / COMBO_WINDOW_SEC).toFixed(3)})`;
+        const nextSec = Math.ceil(timeLeftRef.current);
+        if (nextSec !== lastSec) {
+          lastSec = nextSec;
+          setTimeLeftSec(nextSec);
         }
-        if (comboTimerRef.current === 0 && boardRef.current.combo > 0) {
-          setBoard((prev) => (prev.combo > 0 ? { ...prev, combo: 0 } : prev));
-        }
-      }
 
-      if (timeLeftRef.current <= 0) {
-        finalizeRun('defeat', boardRef.current, 0, 'time');
-        return;
+        if (comboTimerRef.current > 0) {
+          comboTimerRef.current = Math.max(0, comboTimerRef.current - dt);
+          if (comboProgressRef.current) {
+            comboProgressRef.current.style.transform = `scaleX(${(comboTimerRef.current / COMBO_WINDOW_SEC).toFixed(3)})`;
+          }
+          if (comboTimerRef.current === 0 && boardRef.current.combo > 0) {
+            setBoard((prev) => (prev.combo > 0 ? { ...prev, combo: 0 } : prev));
+          }
+        }
+
+        if (timeLeftRef.current <= 0) {
+          finalizeRun('defeat', boardRef.current, 0, 'time');
+          return;
+        }
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -971,6 +1179,14 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      if (stageMapOpen || rewardsOpen) {
+        if (e.key === 'Escape') {
+          setStageMapOpen(false);
+          setRewardsOpen(false);
+        }
+        return;
+      }
+
       if (phaseRef.current === 'title') {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -1010,22 +1226,77 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedStageId, startStage, handleToggleMute, handlePause, handleResume, handleHint, handleUndo]);
+  }, [
+    stageMapOpen,
+    rewardsOpen,
+    selectedStageId,
+    startStage,
+    handleToggleMute,
+    handlePause,
+    handleResume,
+    handleHint,
+    handleUndo,
+  ]);
 
   if (phase === 'title') {
     return (
-      <TitleScreen
-        selectedStageId={selectedStageId}
-        progress={progress}
-        muted={progress.muted}
-        onSelectStage={(id) => {
-          soundEngine.playButtonClick();
-          setSelectedStageId(id);
-        }}
-        onStart={() => startStage(selectedStageId)}
-        onToggleMute={handleToggleMute}
-      />
+      <>
+        <TitleScreen
+          selectedStageId={selectedStageId}
+          progress={progress}
+          muted={progress.muted}
+          onSelectStage={(id) => {
+            soundEngine.playButtonClick();
+            setSelectedStageId(id);
+          }}
+          onOpenStageMap={() => {
+            soundEngine.playButtonClick();
+            setStageMapOpen(true);
+          }}
+          onOpenRewards={(tab) => {
+            soundEngine.playButtonClick();
+            setRewardsTab(tab);
+            setRewardsOpen(true);
+          }}
+          onStart={() => startStage(selectedStageId)}
+          onToggleMute={handleToggleMute}
+        />
+
+        <StageMapModal
+          open={stageMapOpen}
+          selectedStageId={selectedStageId}
+          progress={progress}
+          onSelectAndStart={(id) => startStage(id)}
+          onClose={() => {
+            soundEngine.playButtonClick();
+            setStageMapOpen(false);
+          }}
+        />
+
+        <RewardsHubModal
+          open={rewardsOpen}
+          initialTab={rewardsTab}
+          progress={progress}
+          onClaimDailyLogin={handleClaimDailyLogin}
+          onClaimDailyTask={handleClaimDailyTask}
+          onClaimAchievement={handleClaimAchievement}
+          onClose={() => {
+            soundEngine.playButtonClick();
+            setRewardsOpen(false);
+          }}
+        />
+
+        {toastMessage && (
+          <div className="pointer-events-none fixed left-1/2 top-5 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full border-[2.5px] border-[#4A2E1A] bg-[#3B2618]/95 px-4 py-1.5 text-xs font-extrabold text-[#FFFDF5] shadow-lg">
+            {toastMessage}
+          </div>
+        )}
+      </>
     );
+  }
+
+  if (phase === 'loading') {
+    return <LoadingOverlay stage={getStageById(loadingStageId)} />;
   }
 
   return (
@@ -1046,7 +1317,7 @@ export default function App() {
         hiddenTrayUids={hiddenTrayUids}
         ghostTrayItems={ghostTrayItems}
         recentTraySlot={recentTraySlot}
-        toastMessage={toastMessage}
+        toastMessage={rewardsOpen ? null : toastMessage}
         onToggleMute={handleToggleMute}
         onPause={handlePause}
         onRestart={() => startStage(currentStage.id)}
@@ -1060,16 +1331,54 @@ export default function App() {
         onSmartTap={handleSmartTap}
       />
 
+      {phase === 'playing' && tutorialStep !== null && (
+        <OnboardingGuide
+          step={tutorialStep}
+          board={board}
+          onAdvanceManual={() => {
+            soundEngine.playButtonClick();
+            setTutorialStep((prev) => (prev === 1 ? 2 : prev === 2 ? 3 : null));
+          }}
+          onComplete={completeTutorial}
+        />
+      )}
+
       <StatusModal
         phase={phase}
         summary={summary}
         stageId={currentStage.id}
         stageTitle={currentStage.title}
+        claimableRewardCount={claimCounts.total}
         onResume={handleResume}
         onRestart={() => startStage(currentStage.id)}
         onNextStage={() => startStage(Math.min(STAGES.length, currentStage.id + 1))}
         onReturnTitle={handleReturnTitle}
+        onReplayTutorial={handleReplayTutorial}
+        onOpenRewards={() => {
+          soundEngine.playButtonClick();
+          setRewardsTab(claimCounts.tasks > 0 ? 'tasks' : claimCounts.achievements > 0 ? 'achievements' : 'login');
+          setRewardsOpen(true);
+        }}
       />
+
+      <RewardsHubModal
+        open={rewardsOpen}
+        initialTab={rewardsTab}
+        progress={progress}
+        onClaimDailyLogin={handleClaimDailyLogin}
+        onClaimDailyTask={handleClaimDailyTask}
+        onClaimAchievement={handleClaimAchievement}
+        onClose={() => {
+          soundEngine.playButtonClick();
+          setRewardsOpen(false);
+        }}
+      />
+
+      {rewardsOpen && toastMessage && (
+        <div className="pointer-events-none fixed left-1/2 top-5 z-[60] -translate-x-1/2 whitespace-nowrap rounded-full border-[2.5px] border-[#4A2E1A] bg-[#3B2618]/95 px-4 py-1.5 text-xs font-extrabold text-[#FFFDF5] shadow-lg">
+          {toastMessage}
+        </div>
+      )}
     </>
   );
 }

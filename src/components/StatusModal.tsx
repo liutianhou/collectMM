@@ -1,5 +1,5 @@
 import React from 'react';
-import { Star, Play, RotateCcw, Home, ArrowRight } from 'lucide-react';
+import { Star, Play, RotateCcw, Home, ArrowRight, Coins, HelpCircle, Gift } from 'lucide-react';
 import { STAGES } from '../game/stages';
 import type { GamePhase, RunSummary } from '../game/types';
 
@@ -8,10 +8,13 @@ interface StatusModalProps {
   summary: RunSummary | null;
   stageId: number;
   stageTitle: string;
+  claimableRewardCount: number;
   onResume: () => void;
   onRestart: () => void;
   onNextStage: () => void;
   onReturnTitle: () => void;
+  onReplayTutorial: () => void;
+  onOpenRewards: () => void;
 }
 
 function formatElapsed(sec: number): string {
@@ -25,10 +28,13 @@ export const StatusModal: React.FC<StatusModalProps> = ({
   summary,
   stageId,
   stageTitle,
+  claimableRewardCount,
   onResume,
   onRestart,
   onNextStage,
   onReturnTitle,
+  onReplayTutorial,
+  onOpenRewards,
 }) => {
   if (phase !== 'paused' && phase !== 'gameover') return null;
 
@@ -43,7 +49,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
       aria-label={isPaused ? '游戏已暂停' : isVictory ? '房间收纳完成' : '收纳挑战结束'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A160A]/65 p-4"
     >
-      <div className="w-full max-w-[390px] rounded-[26px] border-[3.5px] border-[#4A311E] bg-[#F0C674] p-2.5 shadow-2xl">
+      <div className="w-full max-w-[395px] rounded-[26px] border-[3.5px] border-[#4A311E] bg-[#F0C674] p-2.5 shadow-2xl">
         <div className="flex flex-col items-center rounded-[18px] border-2 border-[#C9953F] bg-[#FAF7F0] px-6 py-6 text-center text-[#4A311E]">
           {isPaused ? (
             <>
@@ -79,6 +85,14 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                     返回首页
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={onReplayTutorial}
+                  className="flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-[#DFC7A2] bg-[#FFF8E8] px-4 py-2 text-xs font-extrabold text-[#7C5336] hover:bg-[#FFF2D4]"
+                >
+                  <HelpCircle className="h-4 w-4 text-[#D98C16]" />
+                  <span>重看新手引导</span>
+                </button>
               </div>
             </>
           ) : summary ? (
@@ -110,8 +124,15 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 {summary.isNewBest && isVictory ? ' · 刷新最高分' : ''}
               </p>
 
+              {isVictory && summary.coinsEarned > 0 && (
+                <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border-2 border-[#C9953F] bg-[#FFF4D2] px-3.5 py-1 text-xs font-black text-[#9A5B13]">
+                  <Coins className="h-4 w-4 text-[#E59C1B]" />
+                  <span>通关奖励 +{summary.coinsEarned} 金币</span>
+                </div>
+              )}
+
               {/* 3 Tabular Stat Tiles */}
-              <div className="mt-5 grid w-full grid-cols-3 gap-2.5">
+              <div className="mt-4 grid w-full grid-cols-3 gap-2.5">
                 <div className="rounded-xl border-2 border-[#DFC7A2] bg-[#F5ECDA] px-2 py-2.5">
                   <div className="text-[11px] font-bold text-[#855A38]">本局得分</div>
                   <div className="font-display-num mt-0.5 text-lg font-extrabold">{summary.score}</div>
@@ -138,7 +159,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                 </div>
               </div>
 
-              <div className="mt-6 flex w-full flex-col gap-3">
+              <div className="mt-5 flex w-full flex-col gap-3">
                 {hasNextStage ? (
                   <button
                     type="button"
@@ -146,7 +167,7 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                     onClick={onNextStage}
                     className="comic-btn-primary flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-6 py-3 text-base font-black text-white"
                   >
-                    下一关
+                    下一关（第 {summary.stageId + 1} 关）
                     <ArrowRight className="h-5 w-5" />
                   </button>
                 ) : (
@@ -158,6 +179,17 @@ export const StatusModal: React.FC<StatusModalProps> = ({
                   >
                     <RotateCcw className="h-5 w-5" />
                     {isVictory ? '再整理一次' : '重新挑战'}
+                  </button>
+                )}
+
+                {claimableRewardCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenRewards}
+                    className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-[#D95724] bg-[#FFF4DC] px-4 py-2 text-xs font-black text-[#C24518] hover:bg-[#FFEBC2]"
+                  >
+                    <Gift className="h-4 w-4" />
+                    <span>有 {claimableRewardCount} 项任务/成就奖励可领取</span>
                   </button>
                 )}
 

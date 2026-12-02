@@ -66,6 +66,22 @@ const ROOM_ZONES: Record<RoomTheme, PileZone[]> = {
     // Floor pile (bottom)
     { xMin: 14, xMax: 86, yMin: 68, yMax: 89, weight: 2.6 },
   ],
+  atelier: [
+    // Long craft & cafe counter (upper-center)
+    { xMin: 14, xMax: 86, yMin: 18, yMax: 48, weight: 3.4 },
+    // Wooden stools & craft cart (mid)
+    { xMin: 16, xMax: 84, yMin: 48, yMax: 68, weight: 2.5 },
+    // Tiled studio floor (bottom)
+    { xMin: 14, xMax: 86, yMin: 68, yMax: 89, weight: 2.5 },
+  ],
+  loft: [
+    // Attic bench & shelving (upper)
+    { xMin: 18, xMax: 84, yMin: 17, yMax: 45, weight: 3.0 },
+    // Cozy attic carpet & crates (mid)
+    { xMin: 14, xMax: 86, yMin: 46, yMax: 70, weight: 2.8 },
+    // Warm timber floor foreground (bottom)
+    { xMin: 14, xMax: 86, yMin: 70, yMax: 89, weight: 2.6 },
+  ],
 };
 
 function pickZone(zones: PileZone[], rng: () => number): PileZone {

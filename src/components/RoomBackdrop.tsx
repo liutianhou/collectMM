@@ -22,6 +22,8 @@ export const RoomBackdrop: React.FC<RoomBackdropProps> = React.memo(({ theme, is
       {theme === 'living_room' && <LivingRoomScene />}
       {theme === 'bedroom' && <BedroomScene />}
       {theme === 'study' && <StudyScene />}
+      {theme === 'atelier' && <AtelierScene />}
+      {theme === 'loft' && <LoftScene />}
 
       {/* Subtle sunlit sparkles when the entire room is spotless */}
       {isClean && (
@@ -224,6 +226,104 @@ function StudyScene() {
 
       {/* Woven Study Carpet */}
       <rect x="44" y="410" width="332" height="126" rx="18" fill="#F5E5C8" stroke="#C59D6D" strokeWidth="2.5" />
+    </g>
+  );
+}
+
+function AtelierScene() {
+  return (
+    <g>
+      {/* Sage-cream craft studio wall */}
+      <rect x="0" y="0" width="420" height="268" fill="#F4F7E9" />
+      {/* Checkerboard warm cream studio floor */}
+      <rect x="0" y="268" width="420" height="292" fill="#F2E4CC" />
+      <line x1="0" y1="268" x2="420" y2="268" stroke={INK} strokeWidth="2.5" />
+      <g fill="#E7D4B5" opacity="0.65">
+        <rect x="0" y="270" width="70" height="58" />
+        <rect x="140" y="270" width="70" height="58" />
+        <rect x="280" y="270" width="70" height="58" />
+        <rect x="70" y="328" width="70" height="58" />
+        <rect x="210" y="328" width="70" height="58" />
+        <rect x="350" y="328" width="70" height="58" />
+        <rect x="0" y="386" width="70" height="58" />
+        <rect x="140" y="386" width="70" height="58" />
+        <rect x="280" y="386" width="70" height="58" />
+        <rect x="70" y="444" width="70" height="58" />
+        <rect x="210" y="444" width="70" height="58" />
+        <rect x="350" y="444" width="70" height="58" />
+      </g>
+
+      {/* Wall pegboard & hanging shelves */}
+      <g stroke={INK} strokeWidth="2.3" strokeLinejoin="round">
+        <rect x="26" y="46" width="144" height="106" rx="8" fill="#E9CFA2" />
+        <rect x="220" y="68" width="166" height="16" rx="4" fill="#C99255" />
+        <rect x="236" y="128" width="142" height="16" rx="4" fill="#C99255" />
+        {/* Potted plant on shelf */}
+        <path d="M336 46 C332 30 348 24 352 44 C358 28 370 36 360 48 Z" fill="#77B479" />
+        <path d="M336 46 H364 L359 68 H341 Z" fill="#D97C54" />
+      </g>
+
+      {/* Wide Craft / Cafe Worktable */}
+      <g stroke={INK} strokeWidth="2.6" strokeLinejoin="round">
+        <rect x="36" y="246" width="16" height="118" rx="3" fill="#B57E47" />
+        <rect x="368" y="246" width="16" height="118" rx="3" fill="#B57E47" />
+        <polygon points="20,192 400,192 412,262 8,262" fill="#E8BD82" />
+        <rect x="8" y="262" width="404" height="18" rx="4" fill="#CE9758" />
+      </g>
+
+      {/* Two round wooden craft stools */}
+      <g stroke={INK} strokeWidth="2.4" strokeLinejoin="round">
+        <rect x="88" y="346" width="10" height="62" rx="3" fill="#A96E3C" />
+        <rect x="132" y="346" width="10" height="62" rx="3" fill="#A96E3C" />
+        <ellipse cx="115" cy="346" rx="38" ry="15" fill="#F2CA85" />
+
+        <rect x="280" y="352" width="10" height="62" rx="3" fill="#A96E3C" />
+        <rect x="324" y="352" width="10" height="62" rx="3" fill="#A96E3C" />
+        <ellipse cx="307" cy="352" rx="38" ry="15" fill="#A8CFB4" />
+      </g>
+
+      {/* Soft cream oval mat */}
+      <ellipse cx="210" cy="486" rx="158" ry="48" fill="#FFF9EC" stroke="#D5BC94" strokeWidth="2.4" opacity="0.78" />
+    </g>
+  );
+}
+
+function LoftScene() {
+  return (
+    <g>
+      {/* Warm honey-timber attic wall with slanted roof beam */}
+      <rect x="0" y="0" width="420" height="274" fill="#FCF0D7" />
+      <polygon points="0,0 420,0 420,92 0,136" fill="#E9C78E" stroke={INK} strokeWidth="2.4" />
+      {/* Cozy arched skylight window */}
+      <g stroke={INK} strokeWidth="2.4">
+        <path d="M148 164 V92 C148 56 272 56 272 92 V164 Z" fill="#D5EEF8" />
+        <line x1="210" y1="66" x2="210" y2="164" stroke="#B97D45" strokeWidth="4.5" />
+        <line x1="148" y1="118" x2="272" y2="118" stroke="#B97D45" strokeWidth="4.5" />
+      </g>
+
+      {/* Warm chestnut plank floor */}
+      <rect x="0" y="274" width="420" height="286" fill="#E8CEA6" />
+      <line x1="0" y1="274" x2="420" y2="274" stroke={INK} strokeWidth="2.5" />
+      <g stroke="#D1B284" strokeWidth="1.5" opacity="0.85">
+        <line x1="0" y1="316" x2="420" y2="316" />
+        <line x1="0" y1="362" x2="420" y2="362" />
+        <line x1="0" y1="410" x2="420" y2="410" />
+        <line x1="0" y1="460" x2="420" y2="460" />
+        <line x1="0" y1="510" x2="420" y2="510" />
+      </g>
+
+      {/* Cozy window bench & crates */}
+      <g stroke={INK} strokeWidth="2.5" strokeLinejoin="round">
+        <rect x="52" y="196" width="316" height="86" rx="10" fill="#D89E63" />
+        <rect x="64" y="182" width="292" height="28" rx="10" fill="#A6C8B6" />
+        <rect x="76" y="224" width="82" height="44" rx="4" fill="#E9B87E" />
+        <rect x="169" y="224" width="82" height="44" rx="4" fill="#E9B87E" />
+        <rect x="262" y="224" width="82" height="44" rx="4" fill="#E9B87E" />
+      </g>
+
+      {/* Plush terracotta woven rug */}
+      <rect x="38" y="330" width="344" height="178" rx="28" fill="#F2C8A2" stroke={INK} strokeWidth="2.5" />
+      <rect x="56" y="348" width="308" height="142" rx="20" fill="#F8DEC3" stroke="#D29562" strokeWidth="2" />
     </g>
   );
 }

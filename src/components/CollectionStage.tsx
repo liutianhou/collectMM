@@ -16,6 +16,7 @@ import {
 import { CATEGORIES } from '../game/categories';
 import { soundEngine } from '../game/audio';
 import { buildFlightTiming } from '../game/flight';
+import { triggerHaptic } from '../game/haptics';
 import type {
   CategoryId,
   ClutterItem,
@@ -200,8 +201,35 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
 
   const boardRef = useRef(board);
   const boxVisualsRef = useRef(boxVisuals);
+  const lastHapticBurstIdRef = useRef(0);
+  const lastHapticTraySlotRef = useRef<number | null>(null);
   boardRef.current = board;
   boxVisualsRef.current = boxVisuals;
+
+  // Trigger subtle tactile vibration whenever an item lands in a storage box or seals a full box
+  useEffect(() => {
+    if (boxBursts.length === 0) return;
+    let latestBurst: BoxBurstEffect | null = null;
+    for (const burst of boxBursts) {
+      if (burst.id > lastHapticBurstIdRef.current) {
+        if (!latestBurst || burst.id > latestBurst.id) {
+          latestBurst = burst;
+        }
+      }
+    }
+    if (latestBurst) {
+      lastHapticBurstIdRef.current = latestBurst.id;
+      triggerHaptic(latestBurst.completed ? 'boxComplete' : 'boxCollect');
+    }
+  }, [boxBursts]);
+
+  // Trigger light settle vibration when an item lands in a Holding Tray slot
+  useEffect(() => {
+    if (recentTraySlot !== null && recentTraySlot !== lastHapticTraySlotRef.current) {
+      triggerHaptic('trayLand');
+    }
+    lastHapticTraySlotRef.current = recentTraySlot;
+  }, [recentTraySlot]);
 
   const getItemRect = useCallback((uid: string): RectSnapshot | null => {
     const el = roomItemRefs.current.get(uid);
@@ -461,6 +489,7 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
         });
         const cat = CATEGORIES[origin.item.categoryId];
         soundEngine.playPickup(cat?.material ?? 'plastic');
+        triggerHaptic('pickup');
       }
 
       if (origin.hasMoved) {
@@ -479,6 +508,7 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
           setHoverTarget(target);
           if (target && (target.type === 'tray' || target.matches)) {
             soundEngine.playHoverTarget(target.type === 'box');
+            triggerHaptic('hover');
           }
         }
       }
@@ -510,13 +540,15 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
       cancelDrag();
 
       if (!wasDragged) {
-        // Quick tap: smart-collect to matching box or place into Holding Tray WITH parabolic leap!
+        // Quick tap: subtle touch haptic + smart-collect to matching box or place into Holding Tray
+        triggerHaptic('tap');
         onSmartTap(item.uid, homeRect);
         return;
       }
 
       const releaseSpringBack = () => {
         soundEngine.playInvalid();
+        triggerHaptic('invalid');
         if (ghostRect) {
           setReturningUids((prev) => ({ ...prev, [item.uid]: true }));
           launchFlight({
@@ -538,6 +570,7 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
 
       if (target?.type === 'box') {
         if (target.matches) {
+          triggerHaptic('dragSuccess');
           onCollectToBox(item.uid, target.boxIndex, ghostRect ?? homeRect, true);
         } else {
           releaseSpringBack();
@@ -546,6 +579,7 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
       }
 
       if (target?.type === 'tray' && source === 'room') {
+        triggerHaptic('dragSuccess');
         onMoveToTray(item.uid, target.slotIndex, ghostRect ?? homeRect, true);
         return;
       }
@@ -562,10 +596,12 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
             return !b.locked && b.categoryId === item.categoryId && b.collected < b.target;
           });
           if (matchingBox !== -1) {
+            triggerHaptic('dragSuccess');
             onCollectToBox(item.uid, matchingBox, ghostRect ?? homeRect, true);
             return;
           }
           if (source === 'room') {
+            triggerHaptic('dragSuccess');
             onMoveToTray(item.uid, null, ghostRect ?? homeRect, true);
             return;
           }
@@ -821,7 +857,10 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
                       <button
                         type="button"
                         disabled={disabled || tools.unlockBox <= 0}
-                        onClick={() => onUnlockBox()}
+                        onClick={() => {
+                          triggerHaptic('unlock');
+                          onUnlockBox();
+                        }}
                         aria-label="解锁第3个收纳箱"
                         className="group relative flex h-[78px] w-full cursor-pointer flex-col items-center justify-center rounded-xl border-[2.5px] border-[#1E1B18] bg-[#2D2926] text-[#F4ECE0] shadow-[0_4px_0_rgba(30,24,18,0.35)] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-70 sm:h-[88px]"
                       >
@@ -971,6 +1010,7 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
                           onClick={(e) => {
                             e.stopPropagation();
                             e.currentTarget.blur();
+                            triggerHaptic('tap');
                             onAutoFillBox(idx);
                           }}
                           aria-label={`一键装满${cat.label}箱，剩余${tools.autoFill}次`}
@@ -1069,7 +1109,10 @@ export const CollectionStage = forwardRef<CollectionStageHandle, CollectionStage
                       <button
                         type="button"
                         disabled={disabled || tools.unlockTray <= 0}
-                        onClick={() => onUnlockTraySlot()}
+                        onClick={() => {
+                          triggerHaptic('unlock');
+                          onUnlockTraySlot();
+                        }}
                         aria-label={`解锁第${sIdx + 1}个暂存格`}
                         title="点击扩展暂存格"
                         className="flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-[#231F1D] bg-[#2D2926] text-[#F0C674] transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-55"
